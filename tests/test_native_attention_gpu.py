@@ -507,6 +507,16 @@ def test_bf16_native_packed_paged_bitwise_equivalence(kv_heads, dim, window):
         torch.testing.assert_close(decoded, actual[last], rtol=0, atol=0)
 
 
+@pytest.fixture(params=[None, 64 * 1024], ids=["device", "64KiB"])
+def native_tile_budget(request, monkeypatch):
+    from areno.accel.kernels import attention_tiles
+
+    if request.param is not None:
+        major = torch.cuda.get_device_capability()[0]
+        monkeypatch.setattr(attention_tiles, "_device_limits", lambda device: (major, request.param))
+
+
+@pytest.mark.usefixtures("native_tile_budget")
 @pytest.mark.parametrize("cache_blocks", [16, 32])
 @pytest.mark.parametrize("dim,scale", [(256, None), (512, 1.0)])
 def test_native_attention_packed_matches_every_decode_row(cache_blocks, dim, scale):
@@ -529,6 +539,7 @@ def test_native_attention_packed_matches_every_decode_row(cache_blocks, dim, sca
     torch.testing.assert_close(torch.cat(rows), expected, atol=0, rtol=0)
 
 
+@pytest.mark.usefixtures("native_tile_budget")
 @pytest.mark.parametrize("dim,value_dim,kv", [(256, 256, 4), (192, 128, 16), (512, 512, 2)])
 def test_packed_native_training_gradients(dim, value_dim, kv):
     from areno.accel.kernels.native_attention import PackedAttention
@@ -541,6 +552,7 @@ def test_packed_native_training_gradients(dim, value_dim, kv):
     cu = torch.tensor([0, 47, 113], device=q.device, dtype=torch.int32)
     actual = PackedAttention.apply(q, k, v, cu, -1, dim**-0.5)
     ref = _varlen_reference(q.float(), k.float(), v.float(), cu, window_left=None, softmax_scale=dim**-0.5)
+    torch.testing.assert_close(actual.float(), ref, atol=0.012, rtol=0.012)
     g = torch.randn_like(actual)
     for got, want in zip(
         torch.autograd.grad(actual, (q, k, v), g), torch.autograd.grad(ref, (q, k, v), g.float()), strict=True

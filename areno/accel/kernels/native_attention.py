@@ -4,6 +4,8 @@ import torch
 import triton
 import triton.language as tl
 
+from areno.accel.kernels.attention_tiles import native_attention_tiles
+
 
 @triton.jit
 def _forward(
@@ -183,13 +185,9 @@ def tiled_forward(
     out = q.new_empty((tokens, heads, dv))
     packed = table is None or prefix is not None
     sequences = bounds.numel() - 1 if packed else tokens
-    # On Hopper a 64-row packed tile can select WGMMA while decode uses
-    # warp-level MMA. Keep the same accumulation order across both paths.
-    block_m = 16
-    # A 512-wide head needs smaller query and KV tiles to fit shared memory.
-    # Fixed tiles also keep the packed MMA layout identical to paged decode.
-    if packed and dim < 512 and not fixed_tiles:
-        block_m = 32 if torch.cuda.get_device_capability(q.device)[0] == 9 else 64
+    block_m, block_n, _ = native_attention_tiles(q.device, dim)
+    if not packed or fixed_tiles:
+        block_m = 16
     tiles = triton.cdiv(tokens, block_m) + sequences - 1 if packed else tokens
     if tokens:
         _forward[(tiles, heads)](
@@ -216,7 +214,7 @@ def tiled_forward(
             window,
             scale,
             block_m,
-            32 if dim == 512 else 64,
+            block_n,
             LSE=lse,
             PREFIX=prefix,
             num_warps=4,
@@ -360,7 +358,7 @@ class PackedAttention(torch.autograd.Function):
         if t:
             _delta[(t * h,)](o, do, delta, e, triton.next_power_of_2(e))
             seq = bounds.numel() - 1
-            block = 16 if d == 512 else 32
+            _, _, block = native_attention_tiles(q.device, d)
             args = (
                 q,
                 k,
@@ -410,6 +408,7 @@ def _decode_partial(
     SPLITS: tl.constexpr,
     SCALE: tl.constexpr,
     WINDOW: tl.constexpr,
+    N: tl.constexpr,
 ):
     s, kv, seq = tl.program_id(0), tl.program_id(1), tl.program_id(2)
     pos = tl.load(LEN + seq)
@@ -432,7 +431,6 @@ def _decode_partial(
     maximum = tl.full((16,), -float("inf"), tl.float32)
     total = tl.full((16,), 0, tl.float32)
     acc = tl.full((16, BE), 0, tl.float32)
-    N: tl.constexpr = 32 if D == 512 else 64
     for base in range(start, tl.minimum(start + 256, pos + 1), N):
         c = base + tl.arange(0, N)
         page = tl.load(TABLE + seq * WIDTH + c // PAGE, c < pos + 1, 0)
@@ -489,6 +487,7 @@ def _decode_reduce(
 def split_decode(q, k, v, bounds, table, uk, uv, window, scale):
     batch, heads, dim = q.shape
     val = uv.shape[-1]
+    _, block_n, _ = native_attention_tiles(q.device, dim)
     splits = triton.cdiv(table.shape[1] * k.shape[1], 256)
     scratch = q.new_empty((batch, splits, heads, val + 2), dtype=torch.float32)
     out = q.new_empty((batch, heads, val))
@@ -513,6 +512,7 @@ def split_decode(q, k, v, bounds, table, uk, uv, window, scale):
         splits,
         scale,
         window,
+        block_n,
         num_warps=4,
         num_stages=1,
     )
