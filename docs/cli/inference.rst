@@ -460,8 +460,7 @@ In a terminal, Pi opens its interactive interface. You can watch tool calls,
 read their results, and send follow-up messages. Use ``--prompt`` or
 ``--prompt-file goal.txt`` to send the first message automatically, or type it
 in Pi. Press Ctrl+D on an empty input line to exit. Specify any judge,
-training schedule and stopping criteria in the prompt. The training skill
-is available for Pi to use as needed.
+training schedule and stopping criteria in the prompt.
 
 Use ``--print`` to run one prompt and exit. The launcher selects this mode
 automatically when standard input or output is redirected. This mode
@@ -469,9 +468,13 @@ requires a prompt and copies Pi's output to ``pi.log``.
 
 The launcher starts a loopback LoRA server with ``--max-running-prompts 1``
 so the KV cache only needs space for one active sequence. Additional
-samples wait for that slot. The launcher waits for authenticated
-``GET /train/status``, and starts Pi in a fresh run directory with the
-``areno-serve-train`` skill. Chat requests with ``stream=true`` get buffered
+samples wait for that slot. After an authenticated ``GET /train/status``
+succeeds, Pi starts in a fresh run directory. Both interactive and
+``--print`` sessions load the skills from the AReno checkout's
+``.agents/skills`` directory. For example, use ``/skill:areno-debug-runtime``
+to investigate a failure or ``/skill:areno-serve-train`` to update the model.
+
+Chat requests with ``stream=true`` get buffered
 OpenAI-compatible SSE events after generation, including tool calls.
 Pi has local shell access. The private configuration and work directory
 do not sandbox filesystem or network access. Run untrusted tasks in an

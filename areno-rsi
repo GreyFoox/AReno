@@ -126,7 +126,7 @@ fi
 if ((dry)); then
   printf 'python=%s pi=auto interactive=%s hub=%s ckpt=%s\n' "$python" "$interactive" "$hub" "$ckpt"
   if ((need_pip)); then printf 'python -m pip install -e . --no-build-isolation\n'; fi
-  printf 'resolve checkpoint -> areno serve --max-running-prompts 1 (localhost, LoRA) -> Pi (user prompt, areno-serve-train available)\n'
+  printf 'resolve checkpoint -> areno serve --max-running-prompts 1 (localhost, LoRA) -> Pi (AReno repository skills)\n'
   exit 0
 fi
 root=$(cd "$root" && pwd -P) || die "set ARENO_RSI_SOURCE to an AReno checkout"
@@ -134,8 +134,8 @@ mkdir -p "$output"
 run=$(mktemp -d "$(cd "$output" && pwd -P)/run.XXXXXXXX")
 mkdir "$run"/{agent,home,work,checkpoints}
 printf 'AReno RSI run: %s\n' "$run"
-skill="$root/.agents/skills/areno-serve-train"
-[[ -f "$skill/SKILL.md" && -f "$root/areno/cli/serve_train.py" ]] || die "use the AReno checkout containing /train and areno-serve-train"
+skills_dir="$root/.agents/skills"
+[[ -f "$skills_dir/areno-serve-train/SKILL.md" && -f "$root/areno/cli/serve_train.py" ]] || die "use the AReno checkout containing /train and areno-serve-train"
 
 # Pi's managed launcher normally finds its own Node via HOME. Pi runs with
 # a private HOME below, so keep the original runtime discoverable on PATH.
@@ -307,13 +307,14 @@ status ready
 printf '%s' "$goal" > "$run/prompt.txt"
 run_pi() (
   cd "$run/work"
+  # Keep the training helper's default path while Pi discovers the whole collection.
   exec env -i PATH="$PATH" LANG="${LANG:-C}" TMPDIR="${TMPDIR:-/tmp}" \
     TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-}" \
     HOME="$run/home" PI_CODING_AGENT_DIR="$run/agent" PI_OFFLINE=1 \
     ARENO_TRAIN_URL="$ARENO_TRAIN_URL" ARENO_TRAIN_TOKEN="$ARENO_TRAIN_TOKEN" \
-    SKILL_DIR="$skill" NO_PROXY=127.0.0.1,localhost CUDA_VISIBLE_DEVICES="" \
+    SKILL_DIR="$skills_dir/areno-serve-train" NO_PROXY=127.0.0.1,localhost CUDA_VISIBLE_DEVICES="" \
     "$pi" --offline --no-session --no-extensions --no-mcp --no-context-files \
-    --no-prompt-templates --no-approve --tools read,bash,write --skill "$skill" \
+    --no-prompt-templates --no-approve --tools read,bash,write --skill "$skills_dir" \
     --model areno/policy --thinking off "$@"
 )
 if ((interactive)); then

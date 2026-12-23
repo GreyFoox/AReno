@@ -149,6 +149,7 @@ def test_rsi_launch_and_check_real_status(tmp_path, mode, applied, from_file, mo
         "areno/cli/__init__.py",
         "areno/cli/serve_train.py",
         ".agents/skills/areno-serve-train/SKILL.md",
+        ".agents/skills/areno-debug-runtime/SKILL.md",
     ]:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).touch()
@@ -203,7 +204,11 @@ if sys.argv[1:] == ["--help"]:
 models = json.loads((agent / "models.json").read_text())
 assert models["providers"]["areno"]["baseUrl"] == os.environ["ARENO_TRAIN_URL"] + "/v1"
 assert sys.argv[sys.argv.index("--model")+1] == "areno/policy"
-assert Path(os.environ["SKILL_DIR"], "SKILL.md").is_file()
+skills = Path(sys.argv[sys.argv.index("--skill") + 1])
+assert skills.is_absolute()
+assert (skills / "areno-debug-runtime/SKILL.md").is_file()
+assert Path(os.environ["SKILL_DIR"]) == skills / "areno-serve-train"
+assert (skills / "areno-serve-train/SKILL.md").is_file()
 assert not os.getenv("HF_TOKEN") and not os.getenv("ARENO_VLM_API_KEY")
 if "--print" in sys.argv:
     prompt = sys.stdin.buffer.read()
