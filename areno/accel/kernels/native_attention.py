@@ -4,6 +4,7 @@ import torch
 import triton
 import triton.language as tl
 
+from areno.accel._extension import extension
 from areno.accel.kernels.attention_tiles import native_attention_tiles
 
 
@@ -353,12 +354,22 @@ class PackedAttention(torch.autograd.Function):
         do = do.contiguous()
         t, h, d = q.shape
         kv, e = v.shape[1:]
+        _, _, block = native_attention_tiles(q.device, d)
+        if t and block is None:
+            # The row-wise CUDA kernel requires Q/K and V to have equal widths.
+            if e < d:
+                v, o, do = (torch.nn.functional.pad(x, (0, d - e)) for x in (v, o, do))
+            dq, dk, dv = extension(q.device).areno_varlen_causal_attention_backward(
+                do, q, k, v, o, bounds, ctx.window, ctx.scale
+            )
+            grads = dq.to(q.dtype), dk.to(k.dtype), dv[..., :e].to(v.dtype)
+            return (*grads, None, None, None, None)[: len(ctx.needs_input_grad)]
+
         dq, dk, dv = (torch.empty_like(x) for x in (q, k, v))
         delta = torch.empty_like(lse)
         if t:
             _delta[(t * h,)](o, do, delta, e, triton.next_power_of_2(e))
             seq = bounds.numel() - 1
-            _, _, block = native_attention_tiles(q.device, d)
             args = (
                 q,
                 k,

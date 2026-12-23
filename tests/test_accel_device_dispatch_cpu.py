@@ -298,8 +298,11 @@ def test_all_adam_native_entries_select_the_parameter_device(monkeypatch, native
     "major,kib,dim,expected",
     [
         (7, 64, 128, (64, 64, 32)),
-        (7, 64, 256, (32, 32, 16)),
-        (7, 64, 512, (16, 16, 16)),
+        (7, 64, 192, (32, 32, None)),
+        (7, 64, 256, (32, 32, None)),
+        (7, 64, 512, (16, 16, None)),
+        (8, 95, 512, (16, 16, None)),
+        (8, 96, 512, (16, 16, 16)),
         (8, 96, 192, (32, 32, 16)),  # Triton pads the head to 256.
         (8, 128, 192, (64, 64, 32)),
         (8, 163, 256, (64, 64, 32)),
